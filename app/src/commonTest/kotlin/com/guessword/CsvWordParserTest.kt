@@ -63,8 +63,9 @@ class CsvWordParserTest {
 
     @Test
     fun readsSampleWordsCsvFromDisk() {
-        val path = "/home/rj/.gemini/antigravity/scratch/guess-word-game/words.csv"
-        val content = readTextFile(path).getOrThrow()
+        val content = readTextFile("../words.csv")
+            .recoverCatching { readTextFile("words.csv").getOrThrow() }
+            .getOrThrow()
         val parsed = CsvWordParser.parse(content).getOrThrow()
         assertEquals(13, parsed.acts.size)
         assertEquals(15, parsed.guesses.size)
