@@ -1,0 +1,78 @@
+name: Build Guess Word Game
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Enable long Git paths on Windows
+        run: git config --global core.longpaths true
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare Windows runtime
+        shell: pwsh
+        run: ./cmp-pc-native/tools/prepare-runtime.ps1
+      - name: Build Windows Release executable
+        run: .\gradlew.bat :app:linkReleaseExecutableMingwX64
+      - name: Package and smoke test Windows executable
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/windows | Out-Null
+          Copy-Item app/build/bin/mingwX64/releaseExecutable/GuessWordGame.exe dist/windows/
+          Copy-Item build/cmp-pc-native/Release/CmpWinSkiko.dll dist/windows/
+          Copy-Item build/cmp-pc-native/Release/icudtl.dat dist/windows/
+          Copy-Item words.csv dist/windows/
+          & dist/windows/GuessWordGame.exe dist/windows/words.csv --smoke
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guess-word-game-windows-x64
+          path: dist/windows
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install SDL2, fonts, GL headers and xvfb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsdl2-dev libfontconfig1-dev libgl-dev fonts-dejavu-core fonts-noto-cjk xvfb
+      - name: Prepare Linux runtime
+        run: (cd cmp-pc-native && ./tools/prepare-linux.sh)
+      - name: Run tests and build Linux Release executable
+        run: ./gradlew :app:linuxX64Test :app:linkReleaseExecutableLinuxX64
+      - name: Package and smoke test Linux executable
+        run: |
+          mkdir -p dist/linux
+          cp app/build/bin/linuxX64/releaseExecutable/GuessWordGame.kexe dist/linux/
+          cp cmp-pc-native/build/linux/libCmpLinux.so dist/linux/
+          cp words.csv dist/linux/
+          set -o pipefail
+          LD_LIBRARY_PATH="$PWD/dist/linux" xvfb-run -a dist/linux/GuessWordGame.kexe dist/linux/words.csv --smoke | tee smoke.log
+          grep -F "GuessWordGame smoke passed" smoke.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guess-word-game-linux-x64
+          path: dist/linux

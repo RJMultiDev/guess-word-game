@@ -1,0 +1,3 @@
+[submodule "cmp-pc-native"]
+	path = cmp-pc-native
+	url = https://github.com/RJMultiDev/cmp-pc-native.git
