@@ -4,6 +4,9 @@ import kotlin.random.Random
 
 const val DEFAULT_MATCH_SECONDS = 10 * 60
 const val DEFAULT_MEMORIZE_SECONDS = 10
+const val ROLLING_COLUMN_SIZE = 5
+const val ROLLING_HIGHLIGHT_INDEX = 2
+const val ROLLING_VISIBLE_ROWS = 3
 
 enum class RoundPhase {
     IDLE,
@@ -22,6 +25,8 @@ data class GameUiState(
     val memorizeSecondsRemaining: Int = DEFAULT_MEMORIZE_SECONDS,
     val currentAct: String = "",
     val currentGuess: String = "",
+    val rollingActColumn: List<String> = emptyList(),
+    val rollingGuessColumn: List<String> = emptyList(),
     val guessRevealed: Boolean = false,
     val actList: List<String> = DefaultWordLists.defaultActList,
     val guessList: List<String> = DefaultWordLists.defaultGuessList,
@@ -67,27 +72,52 @@ class GameController(
             guessRevealed = false,
             memorizeSecondsRemaining = DEFAULT_MEMORIZE_SECONDS,
         )
-        state = pickPreview(next)
+        state = pickPreview(next, columns = true)
         return state
     }
 
     fun rollTick(): GameUiState {
         if (state.phase != RoundPhase.ROLLING) return state
-        state = pickPreview(state)
+        val act = nextRollingItem(state.actList, state.currentAct)
+        val guess = nextRollingGuess(state.guessList, state.usedGuessIndices, state.currentGuess)
+        state = state.copy(
+            currentAct = act,
+            currentGuess = guess,
+            rollingActColumn = shiftedColumn(state.actList, state.actList.indexOf(act)),
+            rollingGuessColumn = shiftedColumn(state.guessList, state.guessList.indexOf(guess)),
+        )
         return state
+    }
+
+    private fun nextRollingItem(list: List<String>, current: String): String {
+        if (list.isEmpty()) return ""
+        if (list.size == 1) return list[0]
+        val currentIndex = list.indexOf(current)
+        if (currentIndex < 0) return list[random.nextInt(list.size)]
+        return list[(currentIndex + 1) % list.size]
+    }
+
+    private fun nextRollingGuess(list: List<String>, used: Set<Int>, current: String): String {
+        if (list.isEmpty()) return ""
+        val available = availableGuessIndices(list, used).ifEmpty { list.indices.toList() }
+        val currentIndex = list.indexOf(current)
+        val next = available.firstOrNull { it > currentIndex } ?: available.first()
+        return list[next]
     }
 
     fun stopRolling(): GameUiState {
         val current = state
         if (current.phase != RoundPhase.ROLLING) return current
 
-        val actIndex = pickActIndex(current.actList, current.lastActIndex)
         val availableGuessIndices = availableGuessIndices(current.guessList, current.usedGuessIndices)
-        val guessIndex = if (availableGuessIndices.isNotEmpty()) {
-            availableGuessIndices[random.nextInt(availableGuessIndices.size)]
-        } else {
-            random.nextInt(current.guessList.size)
-        }
+        val actIndex = current.actList.indexOf(current.currentAct).takeIf { it >= 0 }
+            ?: pickActIndex(current.actList, current.lastActIndex)
+        val guessIndex = current.guessList.indexOf(current.currentGuess).takeIf { it >= 0 }
+            ?: if (availableGuessIndices.isNotEmpty()) {
+                availableGuessIndices[random.nextInt(availableGuessIndices.size)]
+            } else {
+                random.nextInt(current.guessList.size)
+            }
         val nextUsed = if (current.usedGuessIndices.size >= current.guessList.size) {
             setOf(guessIndex)
         } else {
@@ -98,6 +128,8 @@ class GameController(
             phase = RoundPhase.MEMORIZE,
             currentAct = current.actList[actIndex],
             currentGuess = current.guessList[guessIndex],
+            rollingActColumn = emptyList(),
+            rollingGuessColumn = emptyList(),
             lastActIndex = actIndex,
             usedGuessIndices = nextUsed,
             memorizeSecondsRemaining = DEFAULT_MEMORIZE_SECONDS,
@@ -215,19 +247,33 @@ class GameController(
         return state
     }
 
-    private fun pickPreview(current: GameUiState): GameUiState {
-        val act = if (current.actList.isNotEmpty()) {
-            current.actList[random.nextInt(current.actList.size)]
-        } else {
-            ""
-        }
+    private fun pickPreview(current: GameUiState, columns: Boolean): GameUiState {
+        val actStart = if (current.actList.isNotEmpty()) random.nextInt(current.actList.size) else -1
         val available = availableGuessIndices(current.guessList, current.usedGuessIndices)
-        val guess = when {
-            available.isNotEmpty() -> current.guessList[available[random.nextInt(available.size)]]
-            current.guessList.isNotEmpty() -> current.guessList[random.nextInt(current.guessList.size)]
-            else -> ""
+            .ifEmpty { current.guessList.indices.toList() }
+        val guessStart = if (available.isNotEmpty()) available[random.nextInt(available.size)] else -1
+        if (!columns) {
+            return current
         }
-        return current.copy(currentAct = act, currentGuess = guess)
+        val act = if (actStart >= 0) current.actList[actStart] else ""
+        val guess = if (guessStart >= 0) current.guessList[guessStart] else ""
+        return current.copy(
+            currentAct = act,
+            currentGuess = guess,
+            rollingActColumn = shiftedColumn(current.actList, actStart),
+            rollingGuessColumn = shiftedColumn(current.guessList, guessStart),
+        )
+    }
+
+    private fun shiftedColumn(list: List<String>, centerIndex: Int): List<String> {
+        if (list.isEmpty()) return emptyList()
+        val before = (ROLLING_HIGHLIGHT_INDEX downTo 1).map { offset ->
+            list[(centerIndex - offset + list.size * 2) % list.size]
+        }
+        val after = (1..(ROLLING_COLUMN_SIZE - ROLLING_HIGHLIGHT_INDEX - 1)).map { offset ->
+            list[(centerIndex + offset) % list.size]
+        }
+        return before + list[centerIndex % list.size] + after
     }
 
     private fun pickActIndex(list: List<String>, lastIndex: Int): Int {

@@ -81,6 +81,24 @@ class GameStateTest {
     }
 
     @Test
+    fun rollingShowsIndependentColumnsAndStopPicksHighlightedItems() {
+        val controller = GameController(random = Random(11))
+        val rolling = controller.startRolling()
+        assertEquals(ROLLING_COLUMN_SIZE, rolling.rollingActColumn.size)
+        assertEquals(ROLLING_COLUMN_SIZE, rolling.rollingGuessColumn.size)
+        assertEquals(rolling.currentAct, rolling.rollingActColumn[ROLLING_HIGHLIGHT_INDEX])
+        assertEquals(rolling.currentGuess, rolling.rollingGuessColumn[ROLLING_HIGHLIGHT_INDEX])
+        assertEquals(ROLLING_COLUMN_SIZE, rolling.rollingActColumn.toSet().size)
+        assertEquals(ROLLING_COLUMN_SIZE, rolling.rollingGuessColumn.toSet().size)
+
+        val stopped = controller.stopRolling()
+        assertTrue(stopped.rollingActColumn.isEmpty())
+        assertTrue(stopped.rollingGuessColumn.isEmpty())
+        assertTrue(stopped.currentAct in stopped.actList)
+        assertTrue(stopped.currentGuess in stopped.guessList)
+    }
+
+    @Test
     fun scoresClampAtZero() {
         val controller = GameController()
         assertEquals(0, controller.addScoreA(-5).scoreA)
